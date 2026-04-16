@@ -1,197 +1,380 @@
-import os  # Thư viện chuẩn của Python để tương tác với hệ điều hành
-import sys  # Thư viện chuẩn của Python để làm việc với các tham số và hàm hệ thống
-import math  # Thư viện chuẩn của Python cung cấp các hàm toán học
-import random  # Thư viện chuẩn của Python để tạo ra các số ngẫu nhiên
-import pygame  # Thư viện Pygame để phát triển trò chơi
+import os
+import sys
+import math
+import random
+import pygame
 import time
 
-# Import các hàm và lớp từ các module tùy chỉnh
-from scripts.utils import load, load_images, Animation  # Tải hình ảnh và hoạt ảnh
-from scripts.entities import PhysicsEntity, Player, Enemy  # Các thực thể trong trò chơi như người chơi và kẻ thù
-from scripts.tilemap import Tilemap  # Bản đồ ô vuông của trò chơi
+from scripts.utils import load, load_images, Animation
+from scripts.entities import PhysicsEntity, Player, Enemy
+from scripts.tilemap import Tilemap
+from scripts.ui import Button, TextBox, Transition
+
+# State Constants
+MENU = 0
+PLAYING = 1
+PAUSE = 2
 
 class Game:
     def __init__(self):
-        pygame.init()  # Khởi tạo tất cả các mô-đun của Pygame
-        pygame.display.set_caption('Man In Red')  # Đặt tiêu đề cho cửa sổ game
-        self.screen = pygame.display.set_mode((640, 480))  # Tạo cửa sổ game với kích thước 640x480
-        self.display = pygame.Surface((320, 240), pygame.SRCALPHA)  # Tạo bề mặt hiển thị với kích thước 320x240 và hỗ trợ độ trong suốt
-        self.display_1 = pygame.Surface((320, 240))  # Tạo bề mặt hiển thị thứ hai với kích thước 320x240
-        self.st=time.time()
-        self.clock = pygame.time.Clock()  # Tạo đồng hồ để quản lý thời gian
+        pygame.init()
+        pygame.display.set_caption('Man In Red')
+        self.screen = pygame.display.set_mode((640, 480))
+        self.display = pygame.Surface((320, 240), pygame.SRCALPHA)
+        self.display_1 = pygame.Surface((320, 240))
+        self.st = time.time()
+        self.clock = pygame.time.Clock()
         
-        self.movement = [False, False]  # Biến để theo dõi trạng thái di chuyển (trái/phải)
+        self.state = MENU
+        self.player_name = ""
+        self.show_instructions = False
         
-        self.assets = {  # Tải các tài nguyên hình ảnh và hoạt ảnh
-            'decor': load_images('tiles/decor'),  # Tải hình ảnh trang trí
-            'grass': load_images('tiles/grass'),  # Tải hình ảnh cỏ
-            'large_decor': load_images('tiles/large_decor'),  # Tải hình ảnh trang trí lớn
-            'stone': load_images('tiles/stone'),  # Tải hình ảnh đá
-            'player': load('entities/player.png'),  # Tải hình ảnh người chơi
-            'background': load('background.png'),  # Tải hình ảnh nền
-            'enemy/idle': Animation(load_images('entities/enemy/idle'), anh=1),  # Tải ảnh kẻ thù đứng yên
-            'enemy/run': Animation(load_images('entities/enemy/run'), anh=1),  # Tải ảnh kẻ thù chạy
-            'player/idle': Animation(load_images('entities/player/idle'), anh=6),  # Tải hoạt ảnh người chơi đứng yên
-            'player/run': Animation(load_images('entities/player/run'), anh=4),  # Tải hoạt ảnh người chơi chạy
-            'player/jump': Animation(load_images('entities/player/jump')),  # Tải hoạt ảnh người chơi nhảy
-            'player/wall_slide': Animation(load_images('entities/player/wall_slide')),  # Tải hoạt ảnh người chơi trượt tường
-            'gun': load('gun.png'),  # Tải hình ảnh súng
-            'projectile': load('projectile.png'),  # Tải hình ảnh đạn
+        # UI Elements
+        self.font_large = pygame.font.SysFont('Trebuchet MS', 32, bold=True)
+        self.font_main = pygame.font.SysFont('Trebuchet MS', 18)
+        self.font_small = pygame.font.SysFont('Trebuchet MS', 14)
+        
+        self.menu_buttons = [
+            Button((320, 240), (120, 40), "Start Game", self.font_main, center=True),
+            Button((320, 300), (120, 40), "Instructions", self.font_main, center=True),
+            Button((320, 360), (120, 40), "Quit", self.font_main, center=True)
+        ]
+        
+        self.pause_buttons = [
+            Button((320, 200), (120, 40), "Resume", self.font_main, center=True),
+            Button((320, 260), (120, 40), "Main Menu", self.font_main, center=True),
+            Button((320, 320), (120, 40), "Quit", self.font_main, center=True)
+        ]
+        
+        self.name_input = TextBox((320, 160), (160, 30), self.font_main, "Enter Your Name:", center=True)
+        
+        self.transition = Transition('fade_in')
+        
+        self.movement = [False, False]
+        
+        self.assets = {
+            'decor': load_images('tiles/decor'),
+            'grass': load_images('tiles/grass'),
+            'large_decor': load_images('tiles/large_decor'),
+            'stone': load_images('tiles/stone'),
+            'player': load('entities/player.png'),
+            'background': load('background.png'),
+            'enemy/idle': Animation(load_images('entities/enemy/idle'), anh=1),
+            'enemy/run': Animation(load_images('entities/enemy/run'), anh=1),
+            'player/idle': Animation(load_images('entities/player/idle'), anh=6),
+            'player/run': Animation(load_images('entities/player/run'), anh=4),
+            'player/jump': Animation(load_images('entities/player/jump')),
+            'player/wall_slide': Animation(load_images('entities/player/wall_slide')),
+            'gun': load('gun.png'),
+            'projectile': load('projectile.png'),
         }
         
-        self.sfx = {  # Tải các hiệu ứng âm thanh
-            'jump': pygame.mixer.Sound('data/sfx/jump.wav'),  # Tải âm thanh nhảy
-            'dash': pygame.mixer.Sound('data/sfx/dash.wav'),  # Tải âm thanh lao
-            'hit': pygame.mixer.Sound('data/sfx/hit.wav'),  # Tải âm thanh va chạm
-            'shoot': pygame.mixer.Sound('data/sfx/shoot.wav'),  # Tải âm thanh bắn
+        self.sfx = {
+            'jump': pygame.mixer.Sound('data/sfx/jump.wav'),
+            'dash': pygame.mixer.Sound('data/sfx/dash.wav'),
+            'hit': pygame.mixer.Sound('data/sfx/hit.wav'),
+            'shoot': pygame.mixer.Sound('data/sfx/shoot.wav'),
         }
 
-        self.sfx['shoot'].set_volume(0.3)  # Đặt âm lượng cho âm thanh bắn
-        self.sfx['hit'].set_volume(0.8)  # Đặt âm lượng cho âm thanh va chạm
-        self.sfx['dash'].set_volume(0.2)  # Đặt âm lượng cho âm thanh lao
-        self.sfx['jump'].set_volume(0.3)  # Đặt âm lượng cho âm thanh nhảy
-        self.player = Player(self, (50, 50), (8, 15))  # Tạo đối tượng người chơi với vị trí và kích thước ban đầu
-        self.tilemap = Tilemap(self)  # Tạo đối tượng bản đồ ô vuông với kích thước ô là 16
-        self.level = 0  # Đặt bản đồ ban đầu là 0
-        self.load_level(self.level)  # Tải bản đồ ban đầu
-        self.screenshake=0
-        self.phadao=False
+        self.sfx['shoot'].set_volume(0.1)
+        self.sfx['hit'].set_volume(0.4)
+        self.sfx['dash'].set_volume(0.1)
+        self.sfx['jump'].set_volume(0.1)
+        
+        self.player = Player(self, (50, 50), (8, 15))
+        self.tilemap = Tilemap(self)
+        self.level = 0
+        self.load_level(self.level)
+        self.screenshake = 0
+        self.phadao = False
         
     def load_level(self, map_id):
-        if self.level>3:
+        if self.level > 3:
             with open("bangxephang.txt", "a", encoding="utf-8") as file:
-                file.write(f"{time.time()-self.st}s\n")  # Thời gian mặc định là 0 giây
+                file.write(f"{self.player_name}: {time.time()-self.st:.1f}s\n")
             self.tilemap.load('data/maps/win.json')
-            self.phadao=True         
+            self.phadao = True         
         else:
-            self.tilemap.load('data/maps/' + str(map_id) + '.json')  # Tải bản đồ từ file JSON dựa trên map_id
+            self.tilemap.load('data/maps/' + str(map_id) + '.json')
 
-        self.enemies = []  # Danh sách để lưu các kẻ thù
-        for spawner in self.tilemap.extract([('spawners', 0), ('spawners', 1)]):  # Lấy các vị trí sinh ra từ bản đồ
-            if spawner['variant'] == 0:  # Nếu là vị trí sinh ra người chơi
-                self.player.pos = spawner['pos']  # Đặt vị trí người chơi
-                self.player.air_time = 0  # Đặt thời gian trên không của người chơi về 0
-            else:  # Nếu là vị trí sinh ra kẻ thù
-                self.enemies.append(Enemy(self, spawner['pos'], (8, 15)))  # Thêm kẻ thù vào danh sách
+        self.enemies = []
+        for spawner in self.tilemap.extract([('spawners', 0), ('spawners', 1)]):
+            if spawner['variant'] == 0:
+                self.player.pos = spawner['pos']
+                self.player.air_time = 0
+            else:
+                self.enemies.append(Enemy(self, spawner['pos'], (8, 15)))
             
-        self.projectiles = []  # Danh sách để lưu các viên đạn
-        
+        self.projectiles = []
         self.scroll = [0, 0]
         self.dead = 0  
         
     def run(self):
-        # Tải file nhạc 'music.wav' từ thư mục 'data'
         pygame.mixer.music.load('data/bgm.wav')
-        # Đặt âm lượng của nhạc nền
         pygame.mixer.music.set_volume(0.1)
-        # Phát nhạc nền lặp lại vô hạn
         pygame.mixer.music.play(-1)
         
         while True:
-            # Làm sạch màn hình hiển thị
             self.display.fill((0, 0, 0, 0))
-            # Vẽ nền
             self.display_1.blit(self.assets['background'], (0, 0))
             
-            # Kiểm tra nếu không còn kẻ thù
-            if not len(self.enemies) and self.level!=4:
-                self.level += 1
+            mouse_pos = pygame.mouse.get_pos()
+            clicked = pygame.mouse.get_pressed()[0]
+            events = pygame.event.get()
+            
+            if self.state == MENU:
+                self.update_menu(events, mouse_pos, clicked)
+                self.render_menu()
+            elif self.state == PLAYING:
+                self.update_gameplay(events)
+                self.render_gameplay()
+            elif self.state == PAUSE:
+                self.update_pause(events, mouse_pos, clicked)
+                self.render_pause()
+                
+            if self.transition:
+                self.transition.update()
+                self.transition.render(self.screen)
+                if self.transition.done:
+                    self.transition = None
+
+            pygame.display.update()
+            self.clock.tick(60)
+
+    def update_menu(self, events, mouse_pos, clicked):
+        self.name_input.update(events)
+        for i, btn in enumerate(self.menu_buttons):
+            btn.update(mouse_pos, clicked)
+            if btn.clicked:
+                if i == 0: # Start
+                    if self.name_input.text.strip():
+                        self.player_name = self.name_input.text.strip()
+                        self.state = PLAYING
+                        self.st = time.time()
+                        self.transition = Transition('fade_in')
+                    else:
+                        # Could add a "Please enter name" shake effect here
+                        pass
+                elif i == 1: # Instructions
+                    self.show_instructions = True
+                elif i == 2: # Quit
+                    pygame.quit()
+                    sys.exit()
+
+        for event in events:
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    if self.show_instructions:
+                        self.show_instructions = False
+                    else:
+                        pygame.quit()
+                        sys.exit()
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                if self.show_instructions:
+                    self.show_instructions = False
+
+    def render_menu(self):
+        # Draw game world in background (blurred or static)
+        self.render_gameplay(is_background=True)
+        
+        # Dim overlay
+        overlay = pygame.Surface(self.screen.get_size())
+        overlay.fill((0, 0, 0))
+        overlay.set_alpha(150)
+        self.screen.blit(overlay, (0, 0))
+        
+        # Title with bobbing animation
+        title_y = 80 + math.sin(time.time() * 2) * 10
+        title_surf = self.font_large.render("MAN IN RED", True, (255, 50, 50))
+        title_rect = title_surf.get_rect(center=(320, title_y))
+        
+        # Basic glow effect for title
+        for offset in range(3, 0, -1):
+            glow = self.font_large.render("MAN IN RED", True, (150, 0, 0))
+            self.screen.blit(glow, (title_rect.x + offset, title_rect.y + offset))
+        self.screen.blit(title_surf, title_rect)
+        
+        # UI Elements
+        self.name_input.render(self.screen)
+        for btn in self.menu_buttons:
+            btn.render(self.screen)
+
+        if self.show_instructions:
+            self.render_instructions()
+
+    def render_instructions(self):
+        overlay = pygame.Surface(self.screen.get_size())
+        overlay.fill((0, 0, 0))
+        overlay.set_alpha(220)
+        self.screen.blit(overlay, (0, 0))
+        
+        y = 100
+        lines = [
+            "HƯỚNG DẪN TÂN THỦ",
+            "",
+            "1. Di chuyển bằng phím A và D.",
+            "2. Nhảy bằng phím W hoặc SPACE.",
+            "3. Dash bằng phím K (tiêu diệt địch).",
+            "4. Tránh chướng ngại vật và đạn.",
+            "5. Tiêu diệt hết địch để qua màn.",
+            "",
+            "Nhấn ESC hoặc CLICK để quay lại"
+        ]
+        
+        for line in lines:
+            color = (255, 255, 255) if line != lines[0] else (255, 50, 50)
+            surf = self.font_main.render(line, True, color)
+            rect = surf.get_rect(center=(320, y))
+            self.screen.blit(surf, rect)
+            y += 30
+
+    def update_pause(self, events, mouse_pos, clicked):
+        for i, btn in enumerate(self.pause_buttons):
+            btn.update(mouse_pos, clicked)
+            if btn.clicked:
+                if i == 0: # Resume
+                    self.state = PLAYING
+                elif i == 1: # Menu
+                    self.state = MENU
+                elif i == 2: # Quit
+                    pygame.quit()
+                    sys.exit()
+
+        for event in events:
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    self.state = PLAYING
+
+    def render_pause(self):
+        self.render_gameplay(is_background=True)
+        overlay = pygame.Surface(self.screen.get_size())
+        overlay.fill((0, 0, 0))
+        overlay.set_alpha(150)
+        self.screen.blit(overlay, (0, 0))
+        
+        title_surf = self.font_large.render("PAUSED", True, (255, 255, 255))
+        title_rect = title_surf.get_rect(center=(320, 120))
+        self.screen.blit(title_surf, title_rect)
+        
+        for btn in self.pause_buttons:
+            btn.render(self.screen)
+
+    def update_gameplay(self, events):
+        if not len(self.enemies) and self.level != 4:
+            self.level += 1
+            self.load_level(self.level)
+
+        if self.dead:
+            self.dead += 1
+            if self.dead > 40:
+                if self.phadao == False:
+                    self.level = 0 
                 self.load_level(self.level)
+        
+        self.scroll[0] += (self.player.rect().centerx - self.display.get_width() / 2 - self.scroll[0]) / 30
+        self.scroll[1] += (self.player.rect().centery - self.display.get_height() / 2 - self.scroll[1]) / 30
+        render_scroll = (int(self.scroll[0]), int(self.scroll[1]))
+        
+        for enemy in self.enemies.copy():
+            kill = enemy.update(self.tilemap, (0, 0))
+            if kill:
+                self.enemies.remove(enemy)
+                self.screenshake = max(16, self.screenshake)
 
-            # Kiểm tra nếu người chơi đã chết
-            if self.dead:
-                self.dead += 1
-                # Nếu người chơi đã chết trong hơn 40 khung hình, tải lại bản đồ hiện tại
-                if self.dead > 40:
-                    if self.phadao==False:
-                        self.level=0 
-                    self.load_level(self.level)
-            
-            # Cập nhật vị trí cuộn màn hình theo vị trí của người chơi
-            self.scroll[0] += (self.player.rect().centerx - self.display.get_width() / 2 - self.scroll[0]) / 30
-            self.scroll[1] += (self.player.rect().centery - self.display.get_height() / 2 - self.scroll[1]) / 30
-            render_scroll = (int(self.scroll[0]), int(self.scroll[1]))
-            
-            self.tilemap.render(self.display, offset=render_scroll)  # Vẽ bản đồ lên bề mặt hiển thị
-            
-            # Cập nhật và vẽ kẻ thù
-            for enemy in self.enemies.copy():
-                kill = enemy.update(self.tilemap, (0, 0))  # Cập nhật trạng thái kẻ thù
-                enemy.render(self.display, offset=render_scroll)  # Vẽ kẻ thù lên bề mặt hiển thị
-                if kill:  # Nếu kẻ thù bị tiêu diệt
-                    self.enemies.remove(enemy)  # Xóa kẻ thù khỏi danh sách
+        if not self.dead:
+            self.player.update(self.tilemap, (self.movement[1] - self.movement[0], 0))
 
-            if not self.dead:  # Nếu người chơi chưa chết
-                self.player.update(self.tilemap, (self.movement[1] - self.movement[0], 0))  # Cập nhật trạng thái người chơi
-                self.player.render(self.display, offset=render_scroll)  # Vẽ người chơi lên bề mặt hiển thị
-
-            # [[x, y], direction, timer]
-            for projectile in self.projectiles.copy():
-                projectile[0][0] += projectile[1]  # Cập nhật vị trí đạn theo hướng di chuyển
-                projectile[2] += 1  # Tăng giá trị bộ đếm thời gian của đạn
-                img = self.assets['projectile']  # Lấy hình ảnh đạn
-                self.display.blit(img, (projectile[0][0] - img.get_width() / 2 - render_scroll[0], projectile[0][1] - img.get_height() / 2 - render_scroll[1]))  # Vẽ đạn lên bề mặt hiển thị
-                if self.tilemap.solid_check(projectile[0]):  # Kiểm tra va chạm với bản đồ
-                    self.projectiles.remove(projectile)  # Xóa đạn nếu va chạm
-                elif projectile[2] > 360:  # Xóa đạn nếu tồn tại quá lâu
+        for projectile in self.projectiles.copy():
+            projectile[0][0] += projectile[1]
+            projectile[2] += 1
+            if self.tilemap.solid_check(projectile[0]):
+                self.projectiles.remove(projectile)
+            elif projectile[2] > 360:
+                self.projectiles.remove(projectile)
+            elif self.player.dashing <= 40:
+                if self.player.rect().collidepoint(projectile[0]):
                     self.projectiles.remove(projectile)
-                elif abs(self.player.dashing) < 50:  # Kiểm tra va chạm với người chơi
-                    if self.player.rect().collidepoint(projectile[0]):
-                        self.projectiles.remove(projectile)
-                        self.dead += 1  # Tăng giá trị chết của người chơi
-                        self.sfx['hit'].play()  # Phát âm thanh va chạm
+                    self.dead += 1
+                    self.sfx['hit'].play()
+                    self.screenshake = max(32, self.screenshake)
 
-            # Tạo hiệu ứng bóng đổ cho các đối tượng
-            display_mask = pygame.mask.from_surface(self.display)
-            display_sillhouette = display_mask.to_surface(setcolor=(0, 0, 0, 180), unsetcolor=(0, 0, 0, 0))
-            for offset in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
-                self.display_1.blit(display_sillhouette, offset)
+        for event in events:
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    self.state = PAUSE
+                if event.key == pygame.K_a:
+                    self.movement[0] = True
+                if event.key == pygame.K_d:
+                    self.movement[1] = True
+                if event.key == pygame.K_SPACE or event.key == pygame.K_w:
+                    if self.player.jump():
+                        self.sfx['jump'].play()
+                if event.key == pygame.K_k:
+                    self.player.dash()
+            if event.type == pygame.KEYUP:
+                if event.key == pygame.K_a:
+                    self.movement[0] = False
+                if event.key == pygame.K_d:
+                    self.movement[1] = False
 
-            # Xử lý các sự kiện
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT:  # Nếu người dùng đóng cửa sổ
-                    pygame.quit()  # Thoát Pygame
-                    sys.exit()  # Thoát chương trình
-                if event.type == pygame.KEYDOWN:  # Nếu người dùng nhấn phím
-                    if event.key == pygame.K_ESCAPE:
-                        pygame.quit()  # Thoát Pygame
-                        os.system(f"{sys.executable} menu.py")
-                        sys.exit()  # Thoát chương trình
-                    if event.key == pygame.K_a:
-                        self.movement[0] = True  # Di chuyển sang trái
-                    if event.key == pygame.K_d:
-                        self.movement[1] = True  # Di chuyển sang phải
-                    if event.key == pygame.K_SPACE or event.key == pygame.K_w:
-                        if self.player.jump():  # Nhảy
-                            self.sfx['jump'].play()  # Phát âm thanh nhảy
-                    if event.key == pygame.K_k:
-                        self.player.dash()  # Lao
-                    if self.phadao==False:
-                        if event.key == pygame.K_1:
-                            self.level=0
-                            self.load_level(self.level)
-                        if event.key == pygame.K_2:
-                            self.level=1
-                            self.load_level(self.level)
-                        if event.key == pygame.K_3:
-                            self.level=2
-                            self.load_level(self.level)
-                        if event.key == pygame.K_4:
-                            self.level=3
-                            self.load_level(self.level)
-                        if event.key == pygame.K_5: 
-                            self.level=4
-                            self.load_level(self.level)
-                if event.type == pygame.KEYUP:  # Nếu người dùng thả phím
-                    if event.key == pygame.K_a:
-                        self.movement[0] = False  # Ngừng di chuyển sang trái
-                    if event.key == pygame.K_d:
-                        self.movement[1] = False  # Ngừng di chuyển sang phải
+    def render_gameplay(self, is_background=False):
+        render_scroll = (int(self.scroll[0]), int(self.scroll[1]))
+        
+        # Shake effect
+        if self.screenshake > 0:
+            self.screenshake -= 1
+        shake_offset = (random.random() * self.screenshake - self.screenshake / 2, random.random() * self.screenshake - self.screenshake / 2)
+        
+        self.tilemap.render(self.display, offset=render_scroll)
+        
+        for enemy in self.enemies:
+            enemy.render(self.display, offset=render_scroll)
 
-            self.display_1.blit(self.display, (0, 0))  # Vẽ bề mặt hiển thị lên bề mặt hiển thị thứ hai
-            self.screen.blit(pygame.transform.scale(self.display_1, self.screen.get_size()), (0, 0))
+        if not self.dead:
+            self.player.render(self.display, offset=render_scroll)
 
-            pygame.display.update()  # Cập nhật màn hình
-            self.clock.tick(60)  # Giới hạn tốc độ khung hình ở 60 FPS
+        for projectile in self.projectiles:
+            img = self.assets['projectile']
+            self.display.blit(img, (projectile[0][0] - img.get_width() / 2 - render_scroll[0], projectile[0][1] - img.get_height() / 2 - render_scroll[1]))
 
-Game().run()  # Chạy game
+        display_mask = pygame.mask.from_surface(self.display)
+        display_sillhouette = display_mask.to_surface(setcolor=(0, 0, 0, 180), unsetcolor=(0, 0, 0, 0))
+        for offset in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+            self.display_1.blit(display_sillhouette, offset)
+
+        self.display_1.blit(self.display, (0, 0))
+        
+        # Scale to screen
+        scaled_surf = pygame.transform.scale(self.display_1, self.screen.get_size())
+        self.screen.blit(scaled_surf, shake_offset)
+        
+        # HUD (only if playing)
+        if not is_background:
+            self.render_hud()
+
+    def render_hud(self):
+        # Level indicator
+        level_text = f"LEVEL: {self.level + 1}"
+        level_surf = self.font_main.render(level_text, True, (255, 255, 255))
+        self.screen.blit(level_surf, (20, 20))
+        
+        # Timer
+        time_text = f"TIME: {time.time() - self.st:.1f}s"
+        time_surf = self.font_main.render(time_text, True, (255, 255, 255))
+        self.screen.blit(time_surf, (20, 50))
+        
+        # Player name
+        name_surf = self.font_small.render(f"PLAYER: {self.player_name}", True, (200, 200, 200))
+        self.screen.blit(name_surf, (20, 80))
+
+if __name__ == '__main__':
+    Game().run()

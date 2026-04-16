@@ -15,9 +15,10 @@ class PhysicsEntity: # lớp cơ bản cho các thực thể trong trò chơi v�
         self.action = ''
         self.anim_offset = (-3, -3)
         self.flip = False
-        self.set_action('idle') # thiết lập hành động ban đầu của thực thể là đứng yên
+        self.set_action('idle')
         
         self.last_movement = [0, 0]
+        self.render_scale = [1, 1]
     
     def rect(self): # trả về một hình chữ nhật đại diện cho vị trí và kích thức của thực thể ,dùng dể xác định va chạm
         return pygame.Rect(self.pos[0], self.pos[1], self.size[0], self.size[1])
@@ -63,15 +64,24 @@ class PhysicsEntity: # lớp cơ bản cho các thực thể trong trò chơi v�
             
         self.last_movement = movement #Lưu trữ chuyển động cuối cùng để sử dụng trong các phép tính hoặc logic khác trong tương lai.
         
-        self.velocity[1] = min(5, self.velocity[1] + 0.1) #Cập nhật vận tốc theo trục Y bằng cách thêm một giá trị nhỏ để mô phỏng trọng lực. Vận tốc này được giới hạn ở mức 5.
+        self.velocity[1] = min(5, self.velocity[1])
         
         if self.collisions['down'] or self.collisions['up']: #Nếu có va chạm phía dưới hoặc phía trên, đặt lại vận tốc theo trục Y về 0. Điều này đảm bảo rằng thực thể không tiếp tục di chuyển qua các vật cản.
             self.velocity[1] = 0
             
         self.animation.update() #Gọi phương thức update() của đối tượng hoạt ảnh để cập nhật trạng thái của hoạt ảnh, đảm bảo hoạt ảnh chạy đúng theo thời gian.
         
-    def render(self, surf, offset=(0, 0)): #Vẽ thực thể lên bề mặt (surf) với độ lệch xác định.
-        surf.blit(pygame.transform.flip(self.animation.img(), self.flip, False), (self.pos[0] - offset[0] + self.anim_offset[0], self.pos[1] - offset[1] + self.anim_offset[1]))
+    def render(self, surf, offset=(0, 0)):
+        img = self.animation.img()
+        if self.render_scale != [1, 1]:
+            img = pygame.transform.scale(img, (int(img.get_width() * self.render_scale[0]), int(img.get_height() * self.render_scale[1])))
+        
+        # Calculate centering offset if scaled
+        scale_offset = (0, 0)
+        if self.render_scale[1] != 1:
+            scale_offset = (0, self.animation.img().get_height() - img.get_height())
+            
+        surf.blit(pygame.transform.flip(img, self.flip, False), (self.pos[0] - offset[0] + self.anim_offset[0], self.pos[1] - offset[1] + self.anim_offset[1] + scale_offset[1]))
         
 class Enemy(PhysicsEntity): #Lớp này kế thừa từ PhysicsEntity và thêm các thuộc tính và phương thức đặc biệt cho kẻ thù.
     def __init__(self, game, pos, size):
@@ -107,6 +117,7 @@ class Enemy(PhysicsEntity): #Lớp này kế thừa từ PhysicsEntity và thêm
         elif random.random() < 0.01: #Với một xác suất nhỏ, kẻ thù sẽ bắt đầu đi bộ trong một khoảng thời gian ngẫu nhiên (từ 30 đến 120 khung hình).
             self.walking = random.randint(30, 120)
         
+        self.velocity[1] = min(5, self.velocity[1] + 0.1)
         super().update(tilemap, movement=movement) #Gọi phương thức update của lớp PhysicsEntity để cập nhật vị trí và trạng thái va chạm chung của kẻ thù.
         
         if movement[0] != 0: #Nếu có chuyển động theo trục X (movement[0] != 0), kẻ thù sẽ chuyển sang trạng thái run.
@@ -114,7 +125,7 @@ class Enemy(PhysicsEntity): #Lớp này kế thừa từ PhysicsEntity và thêm
         else: #Nếu không, kẻ thù sẽ ở trạng thái idle.
             self.set_action('idle')
             
-        if abs(self.game.player.dashing) >= 50: #Nếu người chơi đang lướt với tốc độ lớn (abs(self.game.player.dashing) >= 50) và va chạm với kẻ thù
+        if self.game.player.dashing > 40: # Use new active phase range
             if self.rect().colliderect(self.game.player.rect()):# kẻ thù sẽ bị đánh trúng.
                 self.game.screenshake = max(16, self.game.screenshake) #Kích hoạt hiệu ứng rung màn hình
                 self.game.sfx['hit'].play() #Chơi âm thanh va chạm
@@ -146,87 +157,158 @@ class Player(PhysicsEntity):
         self.jumps = 1
         self.wall_slide = False
         self.dashing = 0
+        self.dash_cooldown = 0
+        self.dash_direction = 0
+        
+        # Physics Constants
+        self.ACCEL = 0.4
+        self.FRICTION = 0.15
+        self.MAX_SPEED = 2.0
+        self.GRAVITY = 0.1
+        self.MAX_FALL_SPEED = 5.0
+        
+        # Ghosting system
+        self.ghost_trails = [] # List of [pos, animation_frame, flip, timer]
+        self.coyote_timer = 0
     
-    def update(self, tilemap, movement=(0, 0)): #super().update(tilemap, movement=movement): Gọi phương thức update của lớp PhysicsEntity để cập nhật vị trí và trạng thái va chạm cơ bản của người chơi.
-        super().update(tilemap, movement=movement)
+    def update(self, tilemap, movement=(0, 0)):
+        # Apply horizontal acceleration
+        if self.dashing <= 40:
+            if movement[0] != 0:
+                self.velocity[0] = max(-self.MAX_SPEED, min(self.MAX_SPEED, self.velocity[0] + movement[0] * self.ACCEL))
+            else:
+                # Apply friction
+                if self.velocity[0] > 0:
+                    self.velocity[0] = max(self.velocity[0] - self.FRICTION, 0)
+                else:
+                    self.velocity[0] = min(self.velocity[0] + self.FRICTION, 0)
+
+        if movement[0] > 0:
+            self.flip = False
+        if movement[0] < 0:
+            self.flip = True
+
+        self.last_movement = movement
+        super().update(tilemap, movement=(0, 0)) # Position updated by velocity
         
-        self.air_time += 1 #Tăng thời gian người chơi ở trong không khí mỗi khung hình. Điều này được sử dụng để kiểm tra các trạng thái liên quan đến nhảy và trượt tường.
+        self.air_time += 1
+        self.dash_cooldown = max(0, self.dash_cooldown - 1)
+        self.coyote_timer = max(0, self.coyote_timer - 1)
         
-        if self.air_time > 120: # Nếu người chơi ở trong không khí quá lâu (hơn 120 khung hình), điều này có thể được coi là người chơi đã chết hoặc rơi ra ngoài bản đồ.
-            if not self.game.dead: #Nếu người chơi chưa chết, kích hoạt rung màn hình (self.game.screenshake).
+        if self.air_time > 120:
+            if not self.game.dead:
                 self.game.screenshake = max(16, self.game.screenshake)
-            self.game.dead += 1 #Tăng giá trị trạng thái "chết" của người chơi.
+            self.game.dead += 1
         
-        if self.collisions['down']: #Nếu người chơi va chạm với mặt đất, đặt lại self.air_time về 0 và self.jumps về 1.
+        if self.collisions['down']:
+            if self.air_time > 8: # Just landed
+                self.render_scale = [1.4, 0.6] # Squash
             self.air_time = 0
             self.jumps = 1
+            self.coyote_timer = 6 # frames of grace
             
-        self.wall_slide = False #Đặt trạng thái trượt tường ban đầu về False.
-        if (self.collisions['right'] or self.collisions['left']) and self.air_time > 4: #Nếu người chơi va chạm với tường và thời gian trong không khí lớn hơn 4 khung hình, chuyển sang trạng thái trượt tường.
-            self.wall_slide = True #Đặt trạng thái trượt tường về True.
-            self.velocity[1] = min(self.velocity[1], 0.5) #Giới hạn vận tốc theo trục Y để người chơi trượt tường chậm hơn.
-            if self.collisions['right']: #Nếu va chạm với tường phải, đặt self.flip về False (quay mặt sang trái).
+        self.wall_slide = False
+        if (self.collisions['right'] or self.collisions['left']) and (self.air_time > 4 or self.wall_slide):
+            self.wall_slide = True
+            self.air_time = 0 # Reset air time while wall sliding
+            self.velocity[1] = min(self.velocity[1], 0.5)
+            if self.collisions['right']:
                 self.flip = False
-            else: #Nếu va chạm với tường trái, đặt self.flip về True (quay mặt sang phải).
+            else:
                 self.flip = True
-            self.set_action('wall_slide') #Đặt hành động hiện tại là "trượt tường".
+            self.set_action('wall_slide')
         
-        if not self.wall_slide: #Nếu không trượt tường, kiểm tra các trạng thái khác.
-            if self.air_time > 4:# Nếu thời gian trong không khí lớn hơn 4 khung hình, đặt hành động là "nhảy".
+        if not self.wall_slide:
+            if self.air_time > 4:
                 self.set_action('jump')
-            elif movement[0] != 0: #Nếu có chuyển động theo trục X, đặt hành động là "chạy".
+            elif movement[0] != 0:
                 self.set_action('run')
-            else: #Nếu không có chuyển động nào, đặt hành động là "đứng yên".
+            else:
                 self.set_action('idle')
         
-        if abs(self.dashing) in {60, 50}: #Nếu trạng thái lướt là 60 hoặc 50 (bắt đầu hoặc kết thúc lướt), tạo hiệu ứng hạt.
-            for i in range(20): #Vòng lặp tạo ra 20 hạt với các góc và tốc độ ngẫu nhiên để tạo hiệu ứng thị giác.
-                angle = random.random() * math.pi * 2
-                speed = random.random() * 0.5 + 0.5
-                pvelocity = [math.cos(angle) * speed, math.sin(angle) * speed]
-        if self.dashing > 0: #Nếu đang lướt về phía trước, giảm giá trị của self.dashing.
-            self.dashing = max(0, self.dashing - 1)
-        if self.dashing < 0: #Nếu đang lướt về phía sau, tăng giá trị của self.dashing để tiến về 0.
-            self.dashing = min(0, self.dashing + 1)
-        if abs(self.dashing) > 50: #Nếu trạng thái lướt lớn hơn 50, cập nhật vận tốc theo trục X.
-            self.velocity[0] = abs(self.dashing) / self.dashing * 8 #Tính toán vận tốc theo hướng lướt.
-            if abs(self.dashing) == 51: #Nếu trạng thái lướt là 51, giảm vận tốc theo trục X để tạo hiệu ứng giảm tốc.
-                self.velocity[0] *= 0.1
-            pvelocity = [abs(self.dashing) / self.dashing * random.random() * 3, 0]
-          
-        if self.velocity[0] > 0: #Nếu vận tốc theo trục X lớn hơn 0, giảm nó dần dần để đạt tới 0.
-            self.velocity[0] = max(self.velocity[0] - 0.1, 0)
-        else: #Nếu vận tốc theo trục X nhỏ hơn 0, tăng nó dần dần để đạt tới 0.
-            self.velocity[0] = min(self.velocity[0] + 0.1, 0)
+        # Handle Dash Logic
+        if self.dashing > 0:
+            self.dashing -= 1
+            # Active Phase (First 10 frames)
+            if self.dashing > 40:
+                # Easing: Starts fast, slightly tapers
+                speed = 7 + (self.dashing - 40) * 0.2
+                self.velocity[0] = self.dash_direction * speed
+                self.velocity[1] = 0 # No gravity during dash
+                
+                # Create ghosts
+                if self.dashing % 2 == 0:
+                    self.ghost_trails.append([list(self.pos), self.animation.img(), self.flip, 20])
+            
+            # Ending Dash
+            if self.dashing == 40:
+                self.velocity[0] *= 0.2
+            
+            # Particle effects at start/end
+            if self.dashing in {49, 40}:
+                for i in range(20):
+                    angle = random.random() * math.pi * 2
+                    speed = random.random() * 0.5 + 0.5
+                    pvelocity = [math.cos(angle) * speed, math.sin(angle) * speed]
+                    # Note: particles would ideally be added to game.particles
+        
+        # Update ghosts
+        for ghost in self.ghost_trails.copy():
+            ghost[3] -= 1
+            if ghost[3] <= 0:
+                self.ghost_trails.remove(ghost)
+
+        # Squash and Stretch Logic
+        self.render_scale[0] += (1.0 - self.render_scale[0]) * 0.1
+        self.render_scale[1] += (1.0 - self.render_scale[1]) * 0.1
+        if abs(1.0 - self.render_scale[0]) < 0.01: self.render_scale[0] = 1.0
+        if abs(1.0 - self.render_scale[1]) < 0.01: self.render_scale[1] = 1.0
+
+        # Apply gravity (if not dashing)
+        if self.dashing <= 40:
+            self.velocity[1] = min(self.MAX_FALL_SPEED, self.velocity[1] + self.GRAVITY)
+        
+        if self.collisions['down'] or self.collisions['up']:
+            self.velocity[1] = 0
     
     def render(self, surf, offset=(0, 0)):
-        if abs(self.dashing) <= 50: #Kiểm tra trạng thái lướt của người chơi. Nếu giá trị tuyệt đối của dashing nhỏ hơn hoặc bằng 50, người chơi sẽ được vẽ lên màn hình. Điều này có thể được sử dụng để tạo hiệu ứng đặc biệt khi người chơi đang lướt (chẳng hạn như làm mờ hoặc không hiển thị người chơi khi lướt quá nhanh).
-            super().render(surf, offset=offset) #Gọi phương thức render của lớp PhysicsEntity để vẽ người chơi lên bề mặt surf với độ lệch offset xác định. Điều này đảm bảo rằng các thuộc tính cơ bản như hình dạng và hoạt ảnh của người chơi được vẽ lên màn hình.
+        # Render ghost trails
+        for ghost in self.ghost_trails:
+            alpha = int(ghost[3] / 20 * 150)
+            img = ghost[1].copy()
+            img.set_alpha(alpha)
+            surf.blit(pygame.transform.flip(img, ghost[2], False), (ghost[0][0] - offset[0] + self.anim_offset[0], ghost[0][1] - offset[1] + self.anim_offset[1]))
+
+        super().render(surf, offset=offset)
     def jump(self):
-        if self.wall_slide: #Nếu người chơi đang trượt tường.
-            if self.flip and self.last_movement[0] < 0: #Nếu người chơi đang quay mặt sang trái và chuyển động cuối cùng là sang trái.
-                self.velocity[0] = 3.5 #Đặt vận tốc theo trục X để nhảy sang phải.
-                self.velocity[1] = -2.5 #Đặt vận tốc theo trục Y để nhảy lên.
-                self.air_time = 5 #Đặt thời gian trong không khí để ngăn người chơi ngay lập tức rơi xuống.
-                self.jumps = max(0, self.jumps - 1) #Giảm số lần nhảy còn lại.
-                return True #Trả về True để chỉ ra rằng người chơi đã thực hiện hành động nhảy.
-            elif not self.flip and self.last_movement[0] > 0: #Nếu người chơi đang quay mặt sang phải và chuyển động cuối cùng là sang phải.
-                self.velocity[0] = -3.5 #Đặt vận tốc theo trục X để nhảy sang trái.
-                self.velocity[1] = -2.5 #Đặt vận tốc theo trục Y để nhảy lên.
-                self.air_time = 5 #Đặt thời gian trong không khí để ngăn người chơi ngay lập tức rơi xuống.
-                self.jumps = max(0, self.jumps - 1) #Giảm số lần nhảy còn lại.
-                return True #Trả về True để chỉ ra rằng người chơi đã thực hiện hành động nhảy.
+        if self.wall_slide:
+            if self.flip: # Facing LEFT (wall is on LEFT)
+                self.velocity[0] = 3.5
+                self.velocity[1] = -2.5
+                self.air_time = 5
+                self.jumps = max(0, self.jumps - 1)
+                return True
+            else: # Facing RIGHT (wall is on RIGHT)
+                self.velocity[0] = -3.5
+                self.velocity[1] = -2.5
+                self.air_time = 5
+                self.jumps = max(0, self.jumps - 1)
+                return True
                 
-        elif self.jumps: #Nếu người chơi còn lần nhảy.
-            self.velocity[1] = -3 #Đặt vận tốc theo trục Y để nhảy lên.
-            self.jumps -= 1 #Giảm số lần nhảy còn lại
-            self.air_time = 5 #Đặt thời gian trong không khí để ngăn người chơi ngay lập tức rơi xuống.
-            return True #Trả về True để chỉ ra rằng người chơi đã thực hiện hành động nhảy.
+        elif self.jumps or self.coyote_timer > 0:
+            self.velocity[1] = -3
+            self.render_scale = [0.7, 1.3] # Stretch
+            if self.coyote_timer > 0:
+                self.coyote_timer = 0
+            else:
+                self.jumps -= 1
+            self.air_time = 5
+            return True
     
     def dash(self):
-        if not self.dashing: #Nếu người chơi không đang lướt
-            self.game.sfx['dash'].play() #Phát âm thanh lướt.
-            if self.flip: #Nếu người chơi đang quay mặt sang trái.
-                self.dashing = -60 #Đặt giá trị dashing là -60 để lướt sang trái.
-            else: #Nếu người chơi đang quay mặt sang phải.
-                self.dashing = 60 #Đặt giá trị dashing là 60 để lướt sang phải.
+        if not self.dashing and not self.dash_cooldown:
+            self.game.sfx['dash'].play()
+            self.game.screenshake = max(10, self.game.screenshake) # Juice!
+            self.dash_direction = -1 if self.flip else 1
+            self.dashing = 50 # Total frames (10 active, 40 recovery/cooldown)
+            self.dash_cooldown = 70 # Total frames until next dash
