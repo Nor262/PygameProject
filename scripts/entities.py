@@ -208,9 +208,8 @@ class Player(PhysicsEntity):
             self.coyote_timer = 6 # frames of grace
             
         self.wall_slide = False
-        if (self.collisions['right'] or self.collisions['left']) and (self.air_time > 4 or self.wall_slide):
+        if (self.collisions['right'] or self.collisions['left']) and self.air_time >= 4:
             self.wall_slide = True
-            self.air_time = 0 # Reset air time while wall sliding
             self.velocity[1] = min(self.velocity[1], 0.5)
             if self.collisions['right']:
                 self.flip = False
@@ -285,16 +284,14 @@ class Player(PhysicsEntity):
             if self.flip: # Facing LEFT (wall is on LEFT)
                 self.velocity[0] = 3.5
                 self.velocity[1] = -2.5
-                self.air_time = 5
-                self.jumps = max(0, self.jumps - 1)
-                return True
             else: # Facing RIGHT (wall is on RIGHT)
                 self.velocity[0] = -3.5
                 self.velocity[1] = -2.5
-                self.air_time = 5
-                self.jumps = max(0, self.jumps - 1)
-                return True
-                
+            self.wall_slide = False
+            self.jumps = max(0, self.jumps - 1)
+            self.air_time = 0
+            return True
+
         elif self.jumps or self.coyote_timer > 0:
             self.velocity[1] = -3
             self.render_scale = [0.7, 1.3] # Stretch
