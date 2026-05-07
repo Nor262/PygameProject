@@ -1,18 +1,21 @@
 import os
 
 import pygame
+from PIL import Image
 
 DuongDan = 'data/images/'
 
 def load(path):
-    img = pygame.image.load(DuongDan + path).convert()
+    with Image.open(os.path.join(DuongDan, path)) as image:
+        image = image.convert('RGB')
+        img = pygame.image.fromstring(image.tobytes(), image.size, image.mode).convert()
     img.set_colorkey((0, 0, 0))
     return img
 
 def load_images(path):
     images = []
-    for img_name in sorted(os.listdir(DuongDan + path)):
-        images.append(load(path + '/' + img_name))
+    for img_name in sorted(os.listdir(os.path.join(DuongDan, path))):
+        images.append(load(os.path.join(path, img_name)))
     return images
 
 class Animation:

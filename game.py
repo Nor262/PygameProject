@@ -10,6 +10,13 @@ from scripts.utils import load, load_images, Animation  # Tải hình ảnh và 
 from scripts.entities import PhysicsEntity, Player, Enemy  # Các thực thể trong trò chơi như người chơi và kẻ thù
 from scripts.tilemap import Tilemap  # Bản đồ ô vuông của trò chơi
 
+class NullSound:
+    def play(self):
+        pass
+
+    def set_volume(self, volume):
+        pass
+
 class Game:
     def __init__(self):
         pygame.init()  # Khởi tạo tất cả các mô-đun của Pygame
@@ -39,17 +46,28 @@ class Game:
             'projectile': load('projectile.png'),  # Tải hình ảnh đạn
         }
         
-        self.sfx = {  # Tải các hiệu ứng âm thanh
-            'jump': pygame.mixer.Sound('data/sfx/jump.wav'),  # Tải âm thanh nhảy
-            'dash': pygame.mixer.Sound('data/sfx/dash.wav'),  # Tải âm thanh lao
-            'hit': pygame.mixer.Sound('data/sfx/hit.wav'),  # Tải âm thanh va chạm
-            'shoot': pygame.mixer.Sound('data/sfx/shoot.wav'),  # Tải âm thanh bắn
-        }
+        self.sound_enabled = True
+        try:
+            pygame.mixer.init()
+            self.sfx = {  # Tải các hiệu ứng âm thanh
+                'jump': pygame.mixer.Sound('data/sfx/jump.wav'),  # Tải âm thanh nhảy
+                'dash': pygame.mixer.Sound('data/sfx/dash.wav'),  # Tải âm thanh lao
+                'hit': pygame.mixer.Sound('data/sfx/hit.wav'),  # Tải âm thanh va chạm
+                'shoot': pygame.mixer.Sound('data/sfx/shoot.wav'),  # Tải âm thanh bắn
+            }
 
-        self.sfx['shoot'].set_volume(0.3)  # Đặt âm lượng cho âm thanh bắn
-        self.sfx['hit'].set_volume(0.8)  # Đặt âm lượng cho âm thanh va chạm
-        self.sfx['dash'].set_volume(0.2)  # Đặt âm lượng cho âm thanh lao
-        self.sfx['jump'].set_volume(0.3)  # Đặt âm lượng cho âm thanh nhảy
+            self.sfx['shoot'].set_volume(0.3)  # Đặt âm lượng cho âm thanh bắn
+            self.sfx['hit'].set_volume(0.8)  # Đặt âm lượng cho âm thanh va chạm
+            self.sfx['dash'].set_volume(0.2)  # Đặt âm lượng cho âm thanh lao
+            self.sfx['jump'].set_volume(0.3)  # Đặt âm lượng cho âm thanh nhảy
+        except (AttributeError, NotImplementedError, pygame.error):
+            self.sound_enabled = False
+            self.sfx = {
+                'jump': NullSound(),
+                'dash': NullSound(),
+                'hit': NullSound(),
+                'shoot': NullSound(),
+            }
         self.player = Player(self, (50, 50), (8, 15))  # Tạo đối tượng người chơi với vị trí và kích thước ban đầu
         self.tilemap = Tilemap(self)  # Tạo đối tượng bản đồ ô vuông với kích thước ô là 16
         self.level = 0  # Đặt bản đồ ban đầu là 0
@@ -81,11 +99,12 @@ class Game:
         
     def run(self):
         # Tải file nhạc 'music.wav' từ thư mục 'data'
-        pygame.mixer.music.load('data/bgm.wav')
-        # Đặt âm lượng của nhạc nền
-        pygame.mixer.music.set_volume(0.1)
-        # Phát nhạc nền lặp lại vô hạn
-        pygame.mixer.music.play(-1)
+        if self.sound_enabled:
+            pygame.mixer.music.load('data/bgm.wav')
+            # Đặt âm lượng của nhạc nền
+            pygame.mixer.music.set_volume(0.1)
+            # Phát nhạc nền lặp lại vô hạn
+            pygame.mixer.music.play(-1)
         
         while True:
             # Làm sạch màn hình hiển thị
