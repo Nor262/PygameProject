@@ -106,6 +106,7 @@ class Game:
                 self.enemies.append(Enemy(self, spawner['pos'], (8, 15)))
             
         self.projectiles = []
+        self.player_projectiles = []
         self.scroll = [0, 0]
         self.dead = 0  
         
@@ -218,8 +219,9 @@ class Game:
             "1. Di chuyển bằng phím A và D.",
             "2. Nhảy bằng phím W hoặc SPACE.",
             "3. Dash bằng phím K (tiêu diệt địch).",
-            "4. Tránh chướng ngại vật và đạn.",
-            "5. Tiêu diệt hết địch để qua màn.",
+            "4. Bắn đạn bằng phím J.",
+            "5. Tránh chướng ngại vật và đạn.",
+            "6. Tiêu diệt hết địch để qua màn.",
             "",
             "Nhấn ESC hoặc CLICK để quay lại"
         ]
@@ -304,6 +306,27 @@ class Game:
                     self.sfx['hit'].play()
                     self.screenshake = max(32, self.screenshake)
 
+        # Cập nhật đạn của player
+        for projectile in self.player_projectiles.copy():
+            projectile[0][0] += projectile[1]
+            projectile[2] += 1
+            img = self.assets['projectile']
+            proj_rect = pygame.Rect(projectile[0][0] - img.get_width() / 2, projectile[0][1] - img.get_height() / 2, img.get_width(), img.get_height())
+            if self.tilemap.solid_check(projectile[0]):
+                self.player_projectiles.remove(projectile)
+            elif projectile[2] > 360:
+                self.player_projectiles.remove(projectile)
+            else:
+                # Kiểm tra va chạm với enemy
+                for enemy in self.enemies.copy():
+                    if enemy.rect().colliderect(proj_rect):
+                        self.enemies.remove(enemy)
+                        if projectile in self.player_projectiles:
+                            self.player_projectiles.remove(projectile)
+                        self.screenshake = max(16, self.screenshake)
+                        self.sfx['hit'].play()
+                        break
+
         for event in events:
             if event.type == pygame.QUIT:
                 pygame.quit()
@@ -320,6 +343,8 @@ class Game:
                         self.sfx['jump'].play()
                 if event.key == pygame.K_k:
                     self.player.dash()
+                if event.key == pygame.K_j:
+                    self.player.shoot()
             if event.type == pygame.KEYUP:
                 if event.key == pygame.K_a:
                     self.movement[0] = False
@@ -343,6 +368,11 @@ class Game:
             self.player.render(self.display, offset=render_scroll)
 
         for projectile in self.projectiles:
+            img = self.assets['projectile']
+            self.display.blit(img, (projectile[0][0] - img.get_width() / 2 - render_scroll[0], projectile[0][1] - img.get_height() / 2 - render_scroll[1]))
+
+        # Vẽ đạn của player
+        for projectile in self.player_projectiles:
             img = self.assets['projectile']
             self.display.blit(img, (projectile[0][0] - img.get_width() / 2 - render_scroll[0], projectile[0][1] - img.get_height() / 2 - render_scroll[1]))
 

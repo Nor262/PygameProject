@@ -159,6 +159,7 @@ class Player(PhysicsEntity):
         self.dashing = 0
         self.dash_cooldown = 0
         self.dash_direction = 0
+        self.shoot_cooldown = 0
         
         # Physics Constants
         self.ACCEL = 0.4
@@ -193,6 +194,7 @@ class Player(PhysicsEntity):
         
         self.air_time += 1
         self.dash_cooldown = max(0, self.dash_cooldown - 1)
+        self.shoot_cooldown = max(0, self.shoot_cooldown - 1)
         self.coyote_timer = max(0, self.coyote_timer - 1)
         
         if self.air_time > 120:
@@ -309,3 +311,13 @@ class Player(PhysicsEntity):
             self.dash_direction = -1 if self.flip else 1
             self.dashing = 50 # Total frames (10 active, 40 recovery/cooldown)
             self.dash_cooldown = 70 # Total frames until next dash
+    
+    def shoot(self):
+        if self.shoot_cooldown <= 0:
+            self.game.sfx['shoot'].play()
+            # Tạo đạn tại vị trí trung tâm của player, bay theo hướng player đang nhìn
+            if self.flip:  # Đang nhìn sang trái
+                self.game.player_projectiles.append([[self.rect().centerx - 7, self.rect().centery], -3.0, 0])
+            else:  # Đang nhìn sang phải
+                self.game.player_projectiles.append([[self.rect().centerx + 7, self.rect().centery], 3.0, 0])
+            self.shoot_cooldown = 20  # Cooldown 20 frames (~0.33s tại 60FPS)
